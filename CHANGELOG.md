@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.1.0] - 2026-12-30
+### Added
+- Live-setup guides (`docs/live-setup/01-google-sheets.md` through `05-pilot-onboarding.md`).
+- Docker n8n scripts (`scripts/start-n8n.sh`, `scripts/stop-n8n.sh`), tunnel helper (`scripts/tunnel.sh`), live Sheet verifier (`scripts/verify-google-sheet.js`), E2E check (`scripts/e2e-check.js`, `scripts/e2e-test.md`), and demo reset (`scripts/reset-demo-data.js`).
+- Pilot onboarding kit (`assets/pilot-agreement.md`, `assets/roi-calculator-live.xlsx`) and security guide (`docs/SECURITY.md`).
+
 ## [1.0.0] - 2026-12-20
 ### Added
 - Polished `README.md` with badges, folder tree, quick start, and full documentation index.

@@ -1,6 +1,6 @@
 # Gym Membership Renewal Engine ("Iron Yard Fitness" Demo)
 
-![Version](https://img.shields.io/badge/version-v1.0.0-blue)
+![Version](https://img.shields.io/badge/version-v1.1.0-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Stack](https://img.shields.io/badge/stack-Sheets%20%7C%20n8n%20%7C%20WhatsApp%20%7C%20Gemini%20Flash-orange)
 
@@ -17,6 +17,20 @@ WhatsApp-first gym membership renewal reminder engine, fee tracker, and Hinglish
    cp .env.example .env && node scripts/generate-xlsx.js
    ```
 3. **Import `n8n/workflow-*.json` into n8n**, upload `sheets/gym-membership-template.xlsx` to Google Sheets, and run the 7-minute demo (`docs/09-demo-script.md`).
+
+## 🚀 Live Setup
+
+1. **Start n8n in Docker:** `./scripts/start-n8n.sh` (verify `http://localhost:5678/healthz`)
+2. **Connect Google Sheet & WhatsApp Sandbox:** Follow [`docs/live-setup/01-google-sheets.md`](./docs/live-setup/01-google-sheets.md), [`02-n8n-setup.md`](./docs/live-setup/02-n8n-setup.md), and [`03-whatsapp-sandbox.md`](./docs/live-setup/03-whatsapp-sandbox.md) (expose webhook via `./scripts/tunnel.sh`)
+3. **Run E2E Check:** `node scripts/e2e-check.js` and complete [`docs/live-setup/04-e2e-test.md`](./docs/live-setup/04-e2e-test.md)
+
+### Live Setup & Pilot Docs
+- [`01-google-sheets.md`](./docs/live-setup/01-google-sheets.md) — Upload, save as Google Sheets, link Form, generate QR
+- [`02-n8n-setup.md`](./docs/live-setup/02-n8n-setup.md) — Docker n8n, Google OAuth2, Twilio, Gemini & workflow activation
+- [`03-whatsapp-sandbox.md`](./docs/live-setup/03-whatsapp-sandbox.md) — Twilio Sandbox & ngrok/localtunnel webhook wiring
+- [`04-e2e-test.md`](./docs/live-setup/04-e2e-test.md) — Automated & manual end-to-end test plan + demo reset
+- [`05-pilot-onboarding.md`](./docs/live-setup/05-pilot-onboarding.md) — Bengaluru 2-gym pilot outreach script, terms & checklist
+- [`SECURITY.md`](./docs/SECURITY.md) — Secret hygiene, Sheet access control, PII minimization & backups
 
 ## Folder Structure
 
