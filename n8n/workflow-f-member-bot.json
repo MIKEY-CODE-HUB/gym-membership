@@ -1,0 +1,245 @@
+{
+  "name": "Workflow F — Member Bot (STOP / RENEW / FAQ / PAUSE)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "gym-member-bot",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "f1-webhook",
+      "name": "Webhook / Execute Trigger (Member Bot)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.GOOGLE_SHEETS_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Members",
+          "mode": "name"
+        },
+        "range": "A2:T301"
+      },
+      "id": "f2-get-members",
+      "name": "Google Sheets Get Rows (Members)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [440, 160]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.GOOGLE_SHEETS_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Plans",
+          "mode": "name"
+        },
+        "range": "A2:C20"
+      },
+      "id": "f3-get-plans",
+      "name": "Google Sheets Get Rows (Plans)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.GOOGLE_SHEETS_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "FAQ",
+          "mode": "name"
+        },
+        "range": "A2:C20"
+      },
+      "id": "f4-get-faq",
+      "name": "Google Sheets Get Rows (FAQ)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [440, 440]
+    },
+    {
+      "parameters": {
+        "jsCode": "const trigger = $('Webhook / Execute Trigger (Member Bot)').first().json;\nconst members = $('Google Sheets Get Rows (Members)').all().map(i => i.json);\nconst plans = $('Google Sheets Get Rows (Plans)').all().map(i => i.json);\nconst faqs = $('Google Sheets Get Rows (FAQ)').all().map(i => i.json);\n\nfunction normPhone(p) {\n  const d = String(p || '').replace(/^whatsapp:/i, '').replace(/\\D/g, '');\n  if (d.length === 10) return '+91' + d;\n  if (d.length === 12 && d.startsWith('91')) return '+' + d;\n  return d ? '+' + d : '';\n}\n\nconst senderPhone = normPhone(trigger.senderPhone || trigger.From || (trigger.body && trigger.body.From) || '');\nconst msgRaw = String(trigger.message || trigger.Body || (trigger.body && trigger.body.Body) || '').trim();\nconst msg = msgRaw.toUpperCase();\n\nconst member = members.find(m => normPhone(m['WhatsApp Number']) === senderPhone);\nconst memberId = member ? member['Member ID'] : 'GUEST';\nconst memberName = member ? member['Full Name'] : 'Member';\n\nlet intent = 'DEFAULT';\nlet reply = '';\nlet shouldOptOut = false;\n\n// STRICT KEYWORD ORDER: STOP -> RENEW -> PRICE/FEE/PLAN -> TIMING/ADDRESS/TRAINER/LOCKER -> PAUSE/CANCEL/FREEZE -> default\nif (/\\bSTOP\\b|UNSUBSCRIBE|OPTOUT/.test(msg)) {\n  intent = 'STOP';\n  shouldOptOut = true;\n  reply = `Aapko WhatsApp reminders se opt-out kar diya gaya hai, ${memberName}. Future mein koi automated reminder nahi aayega. — Iron Yard Fitness`;\n} else if (/\\bRENEW\\b/.test(msg)) {\n  intent = 'RENEW';\n  const plan = member ? member['Active Plan'] : 'Monthly';\n  const fee = member ? member['Plan Fee (INR)'] : 1500;\n  reply = `Hi ${memberName}! Aapka ${plan} plan (₹${fee}) renew karne ke liye UPI par pay karein ya reception desk par confirm karein. Payment ke baad hum aapka plan turant extend kar denge!`;\n} else if (/\\b(PRICE|FEE|FEES|PLAN|PLANS)\\b/.test(msg)) {\n  intent = 'PRICE';\n  const list = plans.filter(p => p.Plan).map(p => `${p.Plan} (${p['Duration (Months)']} mo): ₹${p['Price (INR)']}`).join(' | ');\n  reply = `Iron Yard Fitness Plans: ${list}. Renew karne ke liye RENEW reply karein!`;\n} else if (/\\b(TIMING|ADDRESS|TRAINER|LOCKER)\\b/.test(msg)) {\n  const kw = msg.match(/\\b(TIMING|ADDRESS|TRAINER|LOCKER)\\b/)[1];\n  intent = kw;\n  const faqRow = faqs.find(f => String(f.Keyword || '').toUpperCase() === kw);\n  reply = faqRow ? faqRow.Reply : 'Reception desk par poochhein ya HELP reply karein.';\n} else if (/\\b(PAUSE|CANCEL|FREEZE)\\b/.test(msg)) {\n  intent = 'PAUSE';\n  reply = `Hi ${memberName}, aapki ${msg.includes('FREEZE') ? 'freeze' : 'pause/cancel'} request note kar li gayi hai. Hamare front desk team aapse jald contact karenge.`;\n} else {\n  intent = 'DEFAULT';\n  reply = 'Iron Yard Fitness mein swagat hai! Reply karein: RENEW, PRICE, TIMING, ADDRESS, TRAINER, LOCKER, PAUSE, ya STOP to opt out.';\n}\n\nreturn [{\n  json: {\n    senderPhone,\n    memberId,\n    memberName,\n    intent,\n    shouldOptOut,\n    reply\n  }\n}];"
+      },
+      "id": "f5-keyword-router",
+      "name": "Code (Keyword Match in Strict Order)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "id": "f-cond-stop",
+              "leftValue": "={{$json.shouldOptOut && $json.memberId !== 'GUEST'}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        }
+      },
+      "id": "f6-if-stop",
+      "name": "IF (STOP Opt-Out & Known Member)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [940, 300]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.GOOGLE_SHEETS_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Members",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Member ID": "={{$json.memberId}}",
+            "Opted Out On": "={{$now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd')}}"
+          }
+        },
+        "matchingColumns": ["Member ID"]
+      },
+      "id": "f7-update-optout",
+      "name": "Google Sheets Update (Members!S Opted Out On)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1180, 180]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.twilio.com/2010-04-01/Accounts/' + $env.TWILIO_ACCOUNT_SID + '/Messages.json' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "From",
+              "value": "={{$env.TWILIO_WHATSAPP_FROM}}"
+            },
+            {
+              "name": "To",
+              "value": "={{'whatsapp:' + $json.senderPhone}}"
+            },
+            {
+              "name": "Body",
+              "value": "={{$json.reply}}"
+            }
+          ]
+        }
+      },
+      "id": "f8-whatsapp-reply",
+      "name": "WhatsApp Send (Member Reply)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1420, 300]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.GOOGLE_SHEETS_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Reminder log",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{$now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd HH:mm')}}",
+            "Member ID": "={{$('Code (Keyword Match in Strict Order)').first().json.memberId}}",
+            "Member Name": "={{$('Code (Keyword Match in Strict Order)').first().json.memberName}}",
+            "WhatsApp Number": "={{$('Code (Keyword Match in Strict Order)').first().json.senderPhone}}",
+            "Type": "={{'BOT-MEMBER:' + $('Code (Keyword Match in Strict Order)').first().json.intent}}",
+            "Channel": "WhatsApp",
+            "Status": "Sent",
+            "Execution Key": "={{'member-bot|' + $('Code (Keyword Match in Strict Order)').first().json.senderPhone + '|' + $now.toISO()}}"
+          }
+        }
+      },
+      "id": "f9-append-log",
+      "name": "Append to Reminder log (BOT-MEMBER)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1660, 300]
+    }
+  ],
+  "connections": {
+    "Webhook / Execute Trigger (Member Bot)": {
+      "main": [
+        [
+          { "node": "Google Sheets Get Rows (Members)", "type": "main", "index": 0 },
+          { "node": "Google Sheets Get Rows (Plans)", "type": "main", "index": 0 },
+          { "node": "Google Sheets Get Rows (FAQ)", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Google Sheets Get Rows (Members)": {
+      "main": [[{ "node": "Code (Keyword Match in Strict Order)", "type": "main", "index": 0 }]]
+    },
+    "Google Sheets Get Rows (Plans)": {
+      "main": [[{ "node": "Code (Keyword Match in Strict Order)", "type": "main", "index": 0 }]]
+    },
+    "Google Sheets Get Rows (FAQ)": {
+      "main": [[{ "node": "Code (Keyword Match in Strict Order)", "type": "main", "index": 0 }]]
+    },
+    "Code (Keyword Match in Strict Order)": {
+      "main": [[{ "node": "IF (STOP Opt-Out & Known Member)", "type": "main", "index": 0 }]]
+    },
+    "IF (STOP Opt-Out & Known Member)": {
+      "main": [
+        [{ "node": "Google Sheets Update (Members!S Opted Out On)", "type": "main", "index": 0 }],
+        [{ "node": "WhatsApp Send (Member Reply)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Google Sheets Update (Members!S Opted Out On)": {
+      "main": [[{ "node": "WhatsApp Send (Member Reply)", "type": "main", "index": 0 }]]
+    },
+    "WhatsApp Send (Member Reply)": {
+      "main": [[{ "node": "Append to Reminder log (BOT-MEMBER)", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "timezone": "Asia/Kolkata",
+    "executionOrder": "v1"
+  },
+  "tags": [{ "name": "iron-yard-fitness" }]
+}

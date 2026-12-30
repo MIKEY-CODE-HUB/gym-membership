@@ -85,3 +85,29 @@ All n8n workflows live in `n8n/` and share the timezone lock `Asia/Kolkata`.
 3. **Code (Build Weekly Hinglish Summary):** Formats Enrolled count, Expiring <=7d, Expired, Pending Fees, Monthly Revenue, and Check Data alerts.
 4. **WhatsApp Send:** Sends the weekly digest to the gym owner.
 
+---
+
+## Workflow E — Owner Bot (`workflow-e-owner-bot.json`)
+
+See [`docs/07-owner-chatbot.md`](./07-owner-chatbot.md) for the complete Facts Builder + Gemini Flash + Keyword Fallback architecture.
+
+---
+
+## Workflow F — Member Bot (`workflow-f-member-bot.json`)
+
+**Trigger:** Invoked by Workflow C whenever `senderPhone !== ownerPhone` (or direct webhook `/webhook/gym-member-bot`).
+
+### Node Flow
+1. **Google Sheets Get Rows:** Loads `Members!A2:T301`, `Plans!A2:C20`, and `FAQ!A2:C20`.
+2. **Code (Keyword Match in Strict Order):** Evaluates keywords in mandatory order:
+   1. `STOP` (first — never shadowed)
+   2. `RENEW`
+   3. `PRICE` / `FEE` / `PLAN`
+   4. `TIMING` / `ADDRESS` / `TRAINER` / `LOCKER`
+   5. `PAUSE` / `CANCEL` / `FREEZE`
+   6. `default`
+3. **IF (`STOP` Opt-Out):** Writes today's `Asia/Kolkata` date to `Members!S` (`Opted Out On`), immediately halting all future reminders.
+4. **WhatsApp Send:** Sends reply to member.
+5. **Append to `Reminder log`:** Logs `Type = BOT-MEMBER:<INTENT>`.
+
+
