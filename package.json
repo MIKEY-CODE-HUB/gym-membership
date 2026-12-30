@@ -1,10 +1,12 @@
 {
   "name": "gym-membership",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "WhatsApp-first gym membership renewal reminder engine and Hinglish owner chatbot (Iron Yard Fitness demo)",
   "main": "scripts/generate-xlsx.js",
   "scripts": {
-    "build:xlsx": "node scripts/generate-xlsx.js"
+    "build:xlsx": "node scripts/generate-xlsx.js",
+    "build:roi": "node scripts/generate-roi-xlsx.js",
+    "seed": "node scripts/seed-demo-data.js"
   },
   "keywords": [
     "gym",
