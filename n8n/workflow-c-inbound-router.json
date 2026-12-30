@@ -1,0 +1,121 @@
+{
+  "name": "Workflow C — Inbound WhatsApp Router",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "gym-inbound",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "c1-webhook",
+      "name": "Webhook (POST /webhook/gym-inbound)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.GOOGLE_SHEETS_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Settings",
+          "mode": "name"
+        },
+        "range": "A2:B10"
+      },
+      "id": "c2-read-settings",
+      "name": "Google Sheets Get Rows (Settings)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const webhookData = $('Webhook (POST /webhook/gym-inbound)').first().json;\nconst body = webhookData.body || webhookData;\nconst rawFrom = body.From || body.from || body.WaId || '';\nconst text = String(body.Body || body.text || body.message || '').trim();\n\nfunction normPhone(p) {\n  const d = String(p || '').replace(/^whatsapp:/i, '').replace(/\\D/g, '');\n  if (d.length === 10) return '+91' + d;\n  if (d.length === 12 && d.startsWith('91')) return '+' + d;\n  return d ? '+' + d : '';\n}\n\nconst settingsRows = $input.all().map(i => i.json);\nconst ownerRow = settingsRows.find(r => String(r.Setting || '').toLowerCase().includes('owner whatsapp'));\nconst ownerPhone = normPhone(ownerRow ? ownerRow.Value : '+919876540000');\nconst senderPhone = normPhone(rawFrom);\n\nreturn [{\n  json: {\n    senderPhone,\n    ownerPhone,\n    isOwner: senderPhone === ownerPhone,\n    message: text,\n    messageUpper: text.toUpperCase(),\n    rawPayload: body\n  }\n}];"
+      },
+      "id": "c3-normalize-route",
+      "name": "Code (Normalize Phone & Identify Owner)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "id": "c-is-owner",
+              "leftValue": "={{$json.isOwner}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        }
+      },
+      "id": "c4-if-owner",
+      "name": "IF (Owner?)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [920, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_WORKFLOW_E_ID",
+          "mode": "id"
+        }
+      },
+      "id": "c5-exec-owner",
+      "name": "Execute Workflow E (Owner Bot)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [1160, 180]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_WORKFLOW_F_ID",
+          "mode": "id"
+        }
+      },
+      "id": "c6-exec-member",
+      "name": "Execute Workflow F (Member Bot)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [1160, 420]
+    }
+  ],
+  "connections": {
+    "Webhook (POST /webhook/gym-inbound)": {
+      "main": [[{ "node": "Google Sheets Get Rows (Settings)", "type": "main", "index": 0 }]]
+    },
+    "Google Sheets Get Rows (Settings)": {
+      "main": [[{ "node": "Code (Normalize Phone & Identify Owner)", "type": "main", "index": 0 }]]
+    },
+    "Code (Normalize Phone & Identify Owner)": {
+      "main": [[{ "node": "IF (Owner?)", "type": "main", "index": 0 }]]
+    },
+    "IF (Owner?)": {
+      "main": [
+        [{ "node": "Execute Workflow E (Owner Bot)", "type": "main", "index": 0 }],
+        [{ "node": "Execute Workflow F (Member Bot)", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "Asia/Kolkata",
+    "executionOrder": "v1"
+  },
+  "tags": [{ "name": "iron-yard-fitness" }]
+}

@@ -43,3 +43,45 @@ All n8n workflows live in `n8n/` and share the timezone lock `Asia/Kolkata`.
   ```text
   Hi {{name}}, aapki membership AAJ {{expiry}} ko khatam ho rahi hai. Aaj renew karo! Reply RENEW. — Iron Yard Fitness
   ```
+
+---
+
+## Workflow B — Form Auto-Reply (`workflow-b-form-autoreply.json`)
+
+**Trigger:** Google Sheets Trigger (`rowAdded` on `Form responses 1`).
+
+### Node Flow
+1. **Google Sheets Trigger:** Polls every minute for new form submissions.
+2. **Set (Normalize Phone & Plan):** Converts 10-digit numbers to `+91...` and extracts the first word of `Plan`.
+3. **IF (Consent Checked):** Ensures `WhatsApp Consent` is non-empty before messaging.
+4. **WhatsApp Send (Welcome Auto-Reply):** Sends instant confirmation with plan name, start date, and `HELP` / `STOP` instructions.
+5. **Google Sheets Append (`Reminder log`):** Records `Type = AUTOREPLY`, `Status = Sent`.
+
+---
+
+## Workflow C — Inbound Router (`workflow-c-inbound-router.json`)
+
+**Trigger:** Webhook `POST /webhook/gym-inbound` (connected to Twilio / Meta Cloud API inbound webhook).
+
+### Node Flow
+1. **Webhook:** Receives inbound WhatsApp payload (`From`, `Body`).
+2. **Google Sheets Get Rows (`Settings`):** Reads `Owner WhatsApp` (`Settings!B8`).
+3. **Code (Normalize Phone & Identify Owner):** Strips `whatsapp:` prefix, normalizes to `+91XXXXXXXXXX`, and checks `senderPhone === ownerPhone`.
+4. **IF (`isOwner`):**
+   - `true` → **Execute Workflow E (Owner Bot)**
+   - `false` → **Execute Workflow F (Member Bot)**
+
+> **Config Note:** After importing Workflows E and F, replace `REPLACE_WITH_WORKFLOW_E_ID` and `REPLACE_WITH_WORKFLOW_F_ID` in Workflow C with their actual n8n workflow IDs.
+
+---
+
+## Workflow D — Weekly Owner Report (`workflow-d-weekly-report.json`)
+
+**Trigger:** Cron `0 18 * * 5` (Every Friday at 6:00 PM `Asia/Kolkata`).
+
+### Node Flow
+1. **Schedule Trigger:** Fires Friday 18:00 IST.
+2. **Google Sheets Get Rows (`Dashboard` + `Settings`):** Pulls live KPIs and Owner WhatsApp.
+3. **Code (Build Weekly Hinglish Summary):** Formats Enrolled count, Expiring <=7d, Expired, Pending Fees, Monthly Revenue, and Check Data alerts.
+4. **WhatsApp Send:** Sends the weekly digest to the gym owner.
+

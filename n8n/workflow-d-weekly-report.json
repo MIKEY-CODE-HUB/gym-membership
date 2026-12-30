@@ -1,0 +1,129 @@
+{
+  "name": "Workflow D — Friday Weekly Owner Report",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 18 * * 5"
+            }
+          ]
+        }
+      },
+      "id": "d1-friday-cron",
+      "name": "Schedule Trigger (Friday 18:00 IST)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.GOOGLE_SHEETS_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Dashboard",
+          "mode": "name"
+        },
+        "range": "A2:B25"
+      },
+      "id": "d2-read-dashboard",
+      "name": "Google Sheets Get Rows (Dashboard)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [440, 200]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.GOOGLE_SHEETS_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Settings",
+          "mode": "name"
+        },
+        "range": "A2:B10"
+      },
+      "id": "d3-read-settings",
+      "name": "Google Sheets Get Rows (Settings)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [440, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "const dashRows = $('Google Sheets Get Rows (Dashboard)').all().map(i => i.json);\nconst setRows = $('Google Sheets Get Rows (Settings)').all().map(i => i.json);\nconst metric = (name) => {\n  const r = dashRows.find(x => String(x.Metric || '').trim() === name);\n  return r ? r.Value : '0';\n};\nconst ownerRow = setRows.find(r => String(r.Setting || '').includes('Owner WhatsApp'));\nconst gymRow = setRows.find(r => String(r.Setting || '').includes('Gym Name'));\nconst rawPhone = String(ownerRow ? ownerRow.Value : '+919876540000').replace(/\\D/g, '');\nconst ownerPhone = rawPhone.length === 10 ? '+91' + rawPhone : '+' + rawPhone;\nconst gymName = gymRow ? gymRow.Value : 'Iron Yard Fitness';\n\nconst msg = [\n  `📊 *${gymName} — Weekly Report*`,\n  `• Enrolled: ${metric('Currently Enrolled')} / ${metric('Total Members')}`,\n  `• Expiring <=7d: ${metric('Expiring <=7 days')} | Expired: ${metric('Expired')}`,\n  `• Pending Fees: ₹${metric('Pending Fees (INR)')} (${metric('Pending Fees Count')} members)`,\n  `• Dec Collected: ₹${metric('December 2026 Collected (INR)')}`,\n  `• Check Data Alerts: ${metric('Check Data')}`,\n  `Reply EXPIRE, PENDING, ya REVENUE for details.`\n].join('\\n');\n\nreturn [{ json: { ownerPhone, messageBody: msg } }];"
+      },
+      "id": "d4-build-report",
+      "name": "Code (Build Weekly Hinglish Summary)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.twilio.com/2010-04-01/Accounts/' + $env.TWILIO_ACCOUNT_SID + '/Messages.json' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "From",
+              "value": "={{$env.TWILIO_WHATSAPP_FROM}}"
+            },
+            {
+              "name": "To",
+              "value": "={{'whatsapp:' + $json.ownerPhone}}"
+            },
+            {
+              "name": "Body",
+              "value": "={{$json.messageBody}}"
+            }
+          ]
+        }
+      },
+      "id": "d5-send-report",
+      "name": "WhatsApp Send (Weekly Report)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [940, 300]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger (Friday 18:00 IST)": {
+      "main": [
+        [
+          { "node": "Google Sheets Get Rows (Dashboard)", "type": "main", "index": 0 },
+          { "node": "Google Sheets Get Rows (Settings)", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Google Sheets Get Rows (Dashboard)": {
+      "main": [[{ "node": "Code (Build Weekly Hinglish Summary)", "type": "main", "index": 0 }]]
+    },
+    "Google Sheets Get Rows (Settings)": {
+      "main": [[{ "node": "Code (Build Weekly Hinglish Summary)", "type": "main", "index": 0 }]]
+    },
+    "Code (Build Weekly Hinglish Summary)": {
+      "main": [[{ "node": "WhatsApp Send (Weekly Report)", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "timezone": "Asia/Kolkata",
+    "executionOrder": "v1"
+  },
+  "tags": [{ "name": "iron-yard-fitness" }]
+}

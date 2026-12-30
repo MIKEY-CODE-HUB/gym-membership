@@ -1,0 +1,169 @@
+{
+  "name": "Workflow B — Form Submission Auto-Reply",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.GOOGLE_SHEETS_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Form responses 1",
+          "mode": "name"
+        },
+        "event": "rowAdded"
+      },
+      "id": "b1-sheet-trigger",
+      "name": "Google Sheets Trigger (Form responses 1)",
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b-phone",
+              "name": "normalizedPhone",
+              "value": "={{ (function(raw){ const d = String(raw || '').replace(/\\D/g, ''); if (d.length === 10) return '+91' + d; if (d.length === 12 && d.startsWith('91')) return '+' + d; return '+' + d; })($json['WhatsApp Number']) }}",
+              "type": "string"
+            },
+            {
+              "id": "b-plan",
+              "name": "planName",
+              "value": "={{ String($json['Plan'] || '').trim().split(/\\s+/)[0] }}",
+              "type": "string"
+            },
+            {
+              "id": "b-consent",
+              "name": "hasConsent",
+              "value": "={{ Boolean(String($json['WhatsApp Consent'] || '').trim()) }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "includeOtherFields": true
+      },
+      "id": "b2-normalize",
+      "name": "Set (Normalize Phone & Plan)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "id": "b-cond-consent",
+              "leftValue": "={{$json.hasConsent}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ]
+        }
+      },
+      "id": "b3-if-consent",
+      "name": "IF (Consent Checked)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.twilio.com/2010-04-01/Accounts/' + $env.TWILIO_ACCOUNT_SID + '/Messages.json' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "From",
+              "value": "={{$env.TWILIO_WHATSAPP_FROM}}"
+            },
+            {
+              "name": "To",
+              "value": "={{'whatsapp:' + $json.normalizedPhone}}"
+            },
+            {
+              "name": "Body",
+              "value": "={{ 'Welcome to Iron Yard Fitness, ' + $json['Full Name'] + '! Aapka ' + $json.planName + ' plan (' + ($json['Start Date'] || 'date pending') + ') register ho gaya hai. Help ke liye HELP ya opt-out ke liye STOP reply karein.' }}"
+            }
+          ]
+        }
+      },
+      "id": "b4-send-welcome",
+      "name": "WhatsApp Send (Welcome Auto-Reply)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [940, 240]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.GOOGLE_SHEETS_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Reminder log",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{$now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd HH:mm')}}",
+            "Member ID": "FORM",
+            "Member Name": "={{$json['Full Name']}}",
+            "WhatsApp Number": "={{$json.normalizedPhone}}",
+            "Type": "AUTOREPLY",
+            "Channel": "WhatsApp",
+            "Status": "Sent",
+            "Execution Key": "={{'autoreply|' + $json.normalizedPhone + '|' + $now.toISO()}}"
+          }
+        }
+      },
+      "id": "b5-append-log",
+      "name": "Google Sheets Append (Reminder log)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1180, 240]
+    }
+  ],
+  "connections": {
+    "Google Sheets Trigger (Form responses 1)": {
+      "main": [[{ "node": "Set (Normalize Phone & Plan)", "type": "main", "index": 0 }]]
+    },
+    "Set (Normalize Phone & Plan)": {
+      "main": [[{ "node": "IF (Consent Checked)", "type": "main", "index": 0 }]]
+    },
+    "IF (Consent Checked)": {
+      "main": [[{ "node": "WhatsApp Send (Welcome Auto-Reply)", "type": "main", "index": 0 }], []]
+    },
+    "WhatsApp Send (Welcome Auto-Reply)": {
+      "main": [[{ "node": "Google Sheets Append (Reminder log)", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "timezone": "Asia/Kolkata",
+    "executionOrder": "v1"
+  },
+  "tags": [{ "name": "iron-yard-fitness" }]
+}
