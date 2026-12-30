@@ -1,0 +1,285 @@
+{
+  "name": "Workflow E — Owner Bot (Gemini Flash + Keyword Fallback)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "gym-owner-bot",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "e1-webhook",
+      "name": "Webhook (Owner Bot)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e-question",
+              "name": "question",
+              "value": "={{ $json.message || $json.Body || ($json.body && $json.body.Body) || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "e-owner-phone",
+              "name": "ownerPhone",
+              "value": "={{ $json.senderPhone || $json.From || ($json.body && $json.body.From) || '+919876540000' }}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "e2-set-extract",
+      "name": "Set (Extract Question & Sender)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [420, 300]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.GOOGLE_SHEETS_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Settings",
+          "mode": "name"
+        },
+        "range": "A2:B10"
+      },
+      "id": "e3-get-settings",
+      "name": "Google Sheets Get Rows (Settings)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [660, 140]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.GOOGLE_SHEETS_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Members",
+          "mode": "name"
+        },
+        "range": "A2:T301"
+      },
+      "id": "e4-get-members",
+      "name": "Google Sheets Get Rows (Members)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.GOOGLE_SHEETS_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Payments",
+          "mode": "name"
+        },
+        "range": "A2:G500"
+      },
+      "id": "e5-get-payments",
+      "name": "Google Sheets Get Rows (Payments)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [660, 460]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Load n8n/code-nodes/facts-builder.js logic\nfunction parseDate(val){if(!val)return null;if(val instanceof Date)return val;const m=String(val).trim().match(/^(\\d{4})-(\\d{2})-(\\d{2})/);return m?new Date(Date.UTC(+m[1],+m[2]-1,+m[3])):null;}\nfunction formatMonth(d){return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}`;}\nfunction formatShortDate(d){const ms=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];return `${d.getUTCDate()} ${ms[d.getUTCMonth()]}`;}\nfunction diffDays(t,b){return Math.round((t.getTime()-b.getTime())/86400000);}\nfunction normPhone(p){const d=String(p||'').replace(/^whatsapp:/i,'').replace(/\\D/g,'');if(d.length===10)return '+91'+d;if(d.length===12&&d.startsWith('91'))return '+'+d;return d?'+'+d:'';}\n\nconst settingsRows = $('Google Sheets Get Rows (Settings)').all().map(i => i.json);\nconst membersRows = $('Google Sheets Get Rows (Members)').all().map(i => i.json);\nconst paymentsRows = $('Google Sheets Get Rows (Payments)').all().map(i => i.json);\nconst triggerItem = $('Set (Extract Question & Sender)').first().json;\n\nconst findSetting = (label, fb) => { const r = settingsRows.find(x => String(x.Setting||'').toLowerCase().includes(label.toLowerCase())); return r && r.Value ? r.Value : fb; };\nconst reportDate = parseDate(findSetting('Report Date', '2026-12-20')) || new Date(Date.UTC(2026,11,20));\nconst thisMonthStr = formatMonth(reportDate);\nconst lastMonthStr = formatMonth(new Date(Date.UTC(reportDate.getUTCFullYear(), reportDate.getUTCMonth()-1, 1)));\n\nconst notEnrolled = { total:0, expired:0, payment_pending:0, payment_overdue:0, opted_out:0, data_missing:0 };\nlet enrolledCount=0, pendingTotal=0, remindersDueToday=0;\nconst expiringNext7=[], expiringNext30=[], expiredLastMonth=[], expiredThisMonth=[], expiringThisMonth=[], pendingMembers=[];\n\nfor (const m of membersRows) {\n  if (!m['Member ID']) continue;\n  const name = String(m['Full Name']||'').trim();\n  const exp = parseDate(m['Expiry Date']);\n  const daysLeft = m['Days Left']!=='' && m['Days Left']!==undefined ? Number(m['Days Left']) : (exp ? diffDays(exp, reportDate) : null);\n  const es = String(m['Enrollment Status']||'');\n  if (es==='Enrolled') enrolledCount++;\n  else if (es.startsWith('Not enrolled')) {\n    notEnrolled.total++;\n    if (es.includes('expired')) notEnrolled.expired++;\n    else if (es.includes('payment pending')) notEnrolled.payment_pending++;\n    else if (es.includes('payment overdue')) notEnrolled.payment_overdue++;\n    else if (es.includes('opted out')) notEnrolled.opted_out++;\n    else if (es.includes('data missing')) notEnrolled.data_missing++;\n  }\n  if (daysLeft!==null && !Number.isNaN(daysLeft) && exp) {\n    const em = formatMonth(exp), lbl = `${name} (${formatShortDate(exp)})`;\n    if (daysLeft>=0 && daysLeft<=7) expiringNext7.push(lbl);\n    if (daysLeft>=0 && daysLeft<=30) expiringNext30.push(lbl);\n    if (daysLeft<0 && em===lastMonthStr) expiredLastMonth.push(lbl);\n    if (daysLeft<0 && em===thisMonthStr) expiredThisMonth.push(lbl);\n    if (daysLeft>=0 && em===thisMonthStr) expiringThisMonth.push(lbl);\n  }\n  if (String(m['Payment Status']||'')==='Pending') {\n    const fee = Number(m['Plan Fee (INR)']||0);\n    pendingTotal += fee;\n    pendingMembers.push(`${name} (₹${fee.toLocaleString('en-IN')})`);\n  }\n  if (String(m['Reminder Due']||'').startsWith('D-')) remindersDueToday++;\n}\n\nlet revThis=0, payThis=0, revLast=0, renCount=0, renTotal=0, newCount=0, newTotal=0;\nconst renMembers=[];\nfor (const p of paymentsRows) {\n  const pd = parseDate(p.Date); if (!pd) continue;\n  const pm = formatMonth(pd), amt = Number(p['Amount (INR)']||0), note = String(p.Note||'').trim();\n  if (pm===thisMonthStr) {\n    revThis += amt; payThis++;\n    if (note==='Renewal') { renCount++; renTotal+=amt; renMembers.push(`${p['Member Name']} ₹${amt.toLocaleString('en-IN')}`); }\n    else if (note==='New') { newCount++; newTotal+=amt; }\n  } else if (pm===lastMonthStr) revLast += amt;\n}\n\nconst facts = {\n  report_date: reportDate.toISOString().slice(0,10),\n  gym_name: String(findSetting('Gym Name', 'Iron Yard Fitness')),\n  total_members: membersRows.filter(r => Boolean(r['Member ID'])).length,\n  enrolled_count: enrolledCount,\n  not_enrolled: notEnrolled,\n  expiring_next_7_days: { count: expiringNext7.length, members: expiringNext7 },\n  expiring_next_30_days: { count: expiringNext30.length },\n  expired_last_month: { month: lastMonthStr, count: expiredLastMonth.length, members: expiredLastMonth },\n  expired_this_month: { month: thisMonthStr, count: expiredThisMonth.length, members: expiredThisMonth },\n  expiring_this_month: { month: thisMonthStr, count: expiringThisMonth.length, members: expiringThisMonth },\n  renewed_this_month: { month: thisMonthStr, count: renCount, total: renTotal, members: renMembers },\n  new_members_this_month: { month: thisMonthStr, count: newCount, total: newTotal },\n  revenue_this_month: { month: thisMonthStr, total: revThis, payments_count: payThis },\n  revenue_last_month: { month: lastMonthStr, total: revLast },\n  pending_fees: { total: pendingTotal, count: pendingMembers.length, members: pendingMembers },\n  reminders_due_today: remindersDueToday\n};\n\nreturn [{ json: { facts, factsString: JSON.stringify(facts, null, 2), question: triggerItem.question, ownerPhone: normPhone(triggerItem.ownerPhone) } }];"
+      },
+      "id": "e6-facts-builder",
+      "name": "Code (Facts Builder)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [920, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + $env.GEMINI_API_KEY }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ systemInstruction: { parts: [{ text: \"You are the gym owner's data assistant for Iron Yard Fitness. Answer in Hinglish (Roman Hindi), max 4 lines, concise. Use ONLY the exact numbers from FACTS JSON. NEVER invent or estimate numbers. If the answer is not in FACTS, reply: 'Ye data mere paas nahi hai — EXPIRE, REVENUE, PENDING, ENROLLED, REMIND try karo.' Rules: 'enrollment khatam'=expiry, 'renew'=Payments Note=Renewal, 'pending'=fees due, 'enrolled'=T column Enrolled, 'last month'=previous calendar month, 'this month'=current calendar month, 'khatam hone wala'=future expiry, 'khatam ho gaya'=past expiry. Always mention exact count; list up to 5 names.\" }] }, contents: [{ parts: [{ text: 'FACTS:\\n' + $json.factsString + '\\n\\nOWNER QUESTION: ' + $json.question }] }], generationConfig: { temperature: 0.1, maxOutputTokens: 200 } }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "e7-gemini-flash",
+      "name": "HTTP Request (Gemini Flash)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1160, 240],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e-answer",
+              "name": "answer",
+              "value": "={{ ($json.candidates && $json.candidates[0] && $json.candidates[0].content && $json.candidates[0].content.parts && $json.candidates[0].content.parts[0].text) || 'Ye data mere paas nahi hai — EXPIRE, REVENUE, PENDING, ENROLLED, REMIND try karo.' }}",
+              "type": "string"
+            },
+            {
+              "id": "e-phone-pass",
+              "name": "ownerPhone",
+              "value": "={{ $('Code (Facts Builder)').first().json.ownerPhone }}",
+              "type": "string"
+            },
+            {
+              "id": "e-q-pass",
+              "name": "question",
+              "value": "={{ $('Code (Facts Builder)').first().json.question }}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "e8-extract-answer",
+      "name": "Set (Extract Answer)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1400, 180]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $('Code (Facts Builder)').first().json;\nconst f = item.facts;\nconst q = String(item.question || '').toUpperCase();\nlet answer = 'Ye data mere paas nahi hai — EXPIRE, REVENUE, PENDING, ENROLLED, REMIND try karo.';\nif (q.includes('EXPIRE')) answer = `Next 7 days mein ${f.expiring_next_7_days.count} members expire ho rahe hain — ${f.expiring_next_7_days.members.slice(0,5).join(', ')}.`;\nelse if (q.includes('PENDING')) answer = `₹${f.pending_fees.total.toLocaleString('en-IN')} pending hai ${f.pending_fees.count} members se — ${f.pending_fees.members.slice(0,5).join(', ')}.`;\nelse if (q.includes('REVENUE')) answer = `${f.revenue_this_month.month} mein ₹${f.revenue_this_month.total.toLocaleString('en-IN')} aaya (${f.revenue_this_month.payments_count} payments).`;\nelse if (q.includes('ENROLLED')) answer = `Abhi ${f.enrolled_count} members enrolled hain (${f.not_enrolled.total} not enrolled).`;\nelse if (q.includes('REMIND')) answer = `Aaj ${f.reminders_due_today} reminders due hain.`;\nreturn [{ json: { ownerPhone: item.ownerPhone, question: item.question, answer } }];"
+      },
+      "id": "e8b-keyword-fallback",
+      "name": "Code (Keyword Fallback)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1400, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.twilio.com/2010-04-01/Accounts/' + $env.TWILIO_ACCOUNT_SID + '/Messages.json' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "From",
+              "value": "={{$env.TWILIO_WHATSAPP_FROM}}"
+            },
+            {
+              "name": "To",
+              "value": "={{'whatsapp:' + $json.ownerPhone}}"
+            },
+            {
+              "name": "Body",
+              "value": "={{$json.answer}}"
+            }
+          ]
+        }
+      },
+      "id": "e9-whatsapp-send",
+      "name": "WhatsApp Send (Owner Reply)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1640, 280]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.GOOGLE_SHEETS_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Reminder log",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{$now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd HH:mm')}}",
+            "Member ID": "OWNER",
+            "Member Name": "Owner Bot Query",
+            "WhatsApp Number": "={{$('Set (Extract Question & Sender)').first().json.ownerPhone}}",
+            "Type": "BOT-OWNER",
+            "Channel": "WhatsApp",
+            "Status": "Sent",
+            "Execution Key": "={{'owner-bot|' + $now.toISO()}}"
+          }
+        }
+      },
+      "id": "e10-append-log",
+      "name": "Append to Reminder log (BOT-OWNER)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1880, 280]
+    }
+  ],
+  "connections": {
+    "Webhook (Owner Bot)": {
+      "main": [[{ "node": "Set (Extract Question & Sender)", "type": "main", "index": 0 }]]
+    },
+    "Set (Extract Question & Sender)": {
+      "main": [
+        [
+          { "node": "Google Sheets Get Rows (Settings)", "type": "main", "index": 0 },
+          { "node": "Google Sheets Get Rows (Members)", "type": "main", "index": 0 },
+          { "node": "Google Sheets Get Rows (Payments)", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Google Sheets Get Rows (Settings)": {
+      "main": [[{ "node": "Code (Facts Builder)", "type": "main", "index": 0 }]]
+    },
+    "Google Sheets Get Rows (Members)": {
+      "main": [[{ "node": "Code (Facts Builder)", "type": "main", "index": 0 }]]
+    },
+    "Google Sheets Get Rows (Payments)": {
+      "main": [[{ "node": "Code (Facts Builder)", "type": "main", "index": 0 }]]
+    },
+    "Code (Facts Builder)": {
+      "main": [[{ "node": "HTTP Request (Gemini Flash)", "type": "main", "index": 0 }]]
+    },
+    "HTTP Request (Gemini Flash)": {
+      "main": [
+        [{ "node": "Set (Extract Answer)", "type": "main", "index": 0 }],
+        [{ "node": "Code (Keyword Fallback)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Set (Extract Answer)": {
+      "main": [[{ "node": "WhatsApp Send (Owner Reply)", "type": "main", "index": 0 }]]
+    },
+    "Code (Keyword Fallback)": {
+      "main": [[{ "node": "WhatsApp Send (Owner Reply)", "type": "main", "index": 0 }]]
+    },
+    "WhatsApp Send (Owner Reply)": {
+      "main": [[{ "node": "Append to Reminder log (BOT-OWNER)", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "timezone": "Asia/Kolkata",
+    "executionOrder": "v1"
+  },
+  "tags": [{ "name": "iron-yard-fitness" }]
+}
