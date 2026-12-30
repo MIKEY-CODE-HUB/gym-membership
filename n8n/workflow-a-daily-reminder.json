@@ -1,0 +1,471 @@
+{
+  "name": "Workflow A — Daily Renewal Reminder Sender",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      },
+      "id": "a1-schedule-trigger",
+      "name": "Schedule Trigger (09:00 IST)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.GOOGLE_SHEETS_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Members",
+          "mode": "name"
+        },
+        "range": "A2:T301",
+        "options": {}
+      },
+      "id": "a2-get-members",
+      "name": "Google Sheets Get Rows (Members)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-due-d",
+              "leftValue": "={{$json['Reminder Due']}}",
+              "rightValue": "D-",
+              "operator": {
+                "type": "string",
+                "operation": "startsWith"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "a3-filter-due",
+      "name": "Filter (Reminder Due starts with D-)",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "a4-loop-items",
+      "name": "Loop Over Items",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [880, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "phone-norm",
+              "name": "normalizedPhone",
+              "value": "={{ (function(raw){ const d = String(raw || '').replace(/\\D/g, ''); if (d.length === 10) return '+91' + d; if (d.length === 12 && d.startsWith('91')) return '+' + d; return '+' + d; })($json['WhatsApp Number']) }}",
+              "type": "string"
+            },
+            {
+              "id": "exec-key",
+              "name": "executionKey",
+              "value": "={{ $json['Member ID'] + '|' + $json['Reminder Due'] + '|' + $json['Expiry Date'] }}",
+              "type": "string"
+            },
+            {
+              "id": "history-token",
+              "name": "historyToken",
+              "value": "={{ $json['Reminder Due'] + '@' + $json['Expiry Date'] }}",
+              "type": "string"
+            },
+            {
+              "id": "already-sent",
+              "name": "alreadySent",
+              "value": "={{ String($json['Reminder History'] || '').includes($json['Reminder Due'] + '@' + $json['Expiry Date']) }}",
+              "type": "boolean"
+            },
+            {
+              "id": "retry-count",
+              "name": "retryCount",
+              "value": 0,
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true
+      },
+      "id": "a5-set-normalize",
+      "name": "Set (Normalize Phone & Idempotency Key)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1100, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "id": "cond-d0",
+              "leftValue": "={{$json['Reminder Due']}}",
+              "rightValue": "D-0",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "a6-if-d0",
+      "name": "IF (Reminder Due == D-0)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1320, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "msg-d0",
+              "name": "messageBody",
+              "value": "={{ 'Hi ' + $json['Full Name'] + ', aapki membership AAJ ' + $json['Expiry Date'] + ' ko khatam ho rahi hai. Aaj renew karo! Reply RENEW. — Iron Yard Fitness' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true
+      },
+      "id": "a7a-msg-d0",
+      "name": "Build D-0 Message (msgA)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1540, 180]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "msg-d3",
+              "name": "messageBody",
+              "value": "={{ 'Hi ' + $json['Full Name'] + ', aapki ' + $json['Active Plan'] + ' membership ' + $json['Expiry Date'] + ' ko khatam ho rahi hai (' + $json['Days Left'] + ' din baaki). Renew karne ke liye RENEW reply karo. — Iron Yard Fitness' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true
+      },
+      "id": "a7b-msg-d3",
+      "name": "Build D-3 Message (msgB)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1540, 420]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.twilio.com/2010-04-01/Accounts/' + $env.TWILIO_ACCOUNT_SID + '/Messages.json' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "From",
+              "value": "={{$env.TWILIO_WHATSAPP_FROM}}"
+            },
+            {
+              "name": "To",
+              "value": "={{'whatsapp:' + $json.normalizedPhone}}"
+            },
+            {
+              "name": "Body",
+              "value": "={{$json.messageBody}}"
+            }
+          ]
+        },
+        "options": {
+          "retry": {
+            "enabled": true,
+            "maxTries": 3,
+            "waitBetweenTries": 30000
+          }
+        }
+      },
+      "id": "a8-whatsapp-send",
+      "name": "WhatsApp Send (Twilio w/ Retry)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1780, 300],
+      "onError": "continueErrorOutput",
+      "notes": "Retries on 429/5xx with backoff (Wait 30s / 2m / 5m in error loop, max 3 retries)."
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.GOOGLE_SHEETS_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Reminder log",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{$now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd HH:mm')}}",
+            "Member ID": "={{$json['Member ID']}}",
+            "Member Name": "={{$json['Full Name']}}",
+            "WhatsApp Number": "={{$json.normalizedPhone}}",
+            "Type": "={{$json['Reminder Due']}}",
+            "Channel": "Reminder",
+            "Status": "Sent",
+            "Execution Key": "={{$json.executionKey}}"
+          }
+        }
+      },
+      "id": "a9-append-log",
+      "name": "Google Sheets Append (Reminder log)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2020, 220]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.GOOGLE_SHEETS_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Members",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Member ID": "={{$json['Member ID']}}",
+            "Reminder History": "={{ ($json['Reminder History'] ? $json['Reminder History'] + '; ' : '') + $json.historyToken + ' sent ' + $now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd') }}"
+          }
+        },
+        "matchingColumns": ["Member ID"]
+      },
+      "id": "a10-update-members-n",
+      "name": "Google Sheets Update (Members!N)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2240, 220]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "id": "retry-lt-3",
+              "leftValue": "={{$json.retryCount}}",
+              "rightValue": 3,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ]
+        }
+      },
+      "id": "a11-if-retry",
+      "name": "IF (Retry < 3 for 429/5xx)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2020, 440]
+    },
+    {
+      "parameters": {
+        "amount": "={{ $json.retryCount === 0 ? 30 : ($json.retryCount === 1 ? 120 : 300) }}",
+        "unit": "seconds"
+      },
+      "id": "a12-wait-backoff",
+      "name": "Wait Backoff (30s / 2m / 5m)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [2240, 440]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "inc-retry",
+              "name": "retryCount",
+              "value": "={{$json.retryCount + 1}}",
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true
+      },
+      "id": "a13-inc-retry",
+      "name": "Increment Retry Counter",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [2440, 440]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.GOOGLE_SHEETS_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Reminder log",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{$now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd HH:mm')}}",
+            "Member ID": "={{$json['Member ID']}}",
+            "Member Name": "={{$json['Full Name']}}",
+            "WhatsApp Number": "={{$json.normalizedPhone}}",
+            "Type": "={{$json['Reminder Due']}}",
+            "Channel": "Reminder",
+            "Status": "Failed",
+            "Execution Key": "={{$json.executionKey}}"
+          }
+        }
+      },
+      "id": "a14-log-failed",
+      "name": "Error Branch (Log Failed)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2240, 620]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.twilio.com/2010-04-01/Accounts/' + $env.TWILIO_ACCOUNT_SID + '/Messages.json' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "From",
+              "value": "={{$env.TWILIO_WHATSAPP_FROM}}"
+            },
+            {
+              "name": "To",
+              "value": "whatsapp:+919876540000"
+            },
+            {
+              "name": "Body",
+              "value": "={{ 'Daily Digest (' + $now.setZone('Asia/Kolkata').toFormat('dd MMM') + '): Reminders processed for Iron Yard Fitness. Check Reminder log for Sent/Failed details.' }}"
+            }
+          ]
+        }
+      },
+      "id": "a15-owner-digest",
+      "name": "Digest to Owner",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1100, 60]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger (09:00 IST)": {
+      "main": [[{ "node": "Google Sheets Get Rows (Members)", "type": "main", "index": 0 }]]
+    },
+    "Google Sheets Get Rows (Members)": {
+      "main": [[{ "node": "Filter (Reminder Due starts with D-)", "type": "main", "index": 0 }]]
+    },
+    "Filter (Reminder Due starts with D-)": {
+      "main": [[{ "node": "Loop Over Items", "type": "main", "index": 0 }]]
+    },
+    "Loop Over Items": {
+      "main": [
+        [{ "node": "Digest to Owner", "type": "main", "index": 0 }],
+        [{ "node": "Set (Normalize Phone & Idempotency Key)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Set (Normalize Phone & Idempotency Key)": {
+      "main": [[{ "node": "IF (Reminder Due == D-0)", "type": "main", "index": 0 }]]
+    },
+    "IF (Reminder Due == D-0)": {
+      "main": [
+        [{ "node": "Build D-0 Message (msgA)", "type": "main", "index": 0 }],
+        [{ "node": "Build D-3 Message (msgB)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build D-0 Message (msgA)": {
+      "main": [[{ "node": "WhatsApp Send (Twilio w/ Retry)", "type": "main", "index": 0 }]]
+    },
+    "Build D-3 Message (msgB)": {
+      "main": [[{ "node": "WhatsApp Send (Twilio w/ Retry)", "type": "main", "index": 0 }]]
+    },
+    "WhatsApp Send (Twilio w/ Retry)": {
+      "main": [
+        [{ "node": "Google Sheets Append (Reminder log)", "type": "main", "index": 0 }],
+        [{ "node": "IF (Retry < 3 for 429/5xx)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Google Sheets Append (Reminder log)": {
+      "main": [[{ "node": "Google Sheets Update (Members!N)", "type": "main", "index": 0 }]]
+    },
+    "Google Sheets Update (Members!N)": {
+      "main": [[{ "node": "Loop Over Items", "type": "main", "index": 0 }]]
+    },
+    "IF (Retry < 3 for 429/5xx)": {
+      "main": [
+        [{ "node": "Wait Backoff (30s / 2m / 5m)", "type": "main", "index": 0 }],
+        [{ "node": "Error Branch (Log Failed)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Wait Backoff (30s / 2m / 5m)": {
+      "main": [[{ "node": "Increment Retry Counter", "type": "main", "index": 0 }]]
+    },
+    "Increment Retry Counter": {
+      "main": [[{ "node": "WhatsApp Send (Twilio w/ Retry)", "type": "main", "index": 0 }]]
+    },
+    "Error Branch (Log Failed)": {
+      "main": [[{ "node": "Loop Over Items", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "timezone": "Asia/Kolkata",
+    "executionOrder": "v1"
+  },
+  "tags": [{ "name": "iron-yard-fitness" }]
+}
