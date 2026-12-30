@@ -14,5 +14,8 @@
     "gemini",
     "automation"
   ],
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "exceljs": "^4.4.0"
+  }
 }
